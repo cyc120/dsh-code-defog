@@ -1,0 +1,12 @@
+# dsh-code-defog 装配示例（插进你的 DSH cordis.yml 配置树）
+# 引用不写值：秘密经 ctx.credentials 在操作边界解析。
+- id: code-defog
+  name: 'dsh-code-defog'
+  config:
+    baseUrl: ''                     # 空 = 从 code-defog service.json 自动发现
+    serviceTokenRef: 'env:CODE_DEFOG_SERVICE_TOKEN'
+    approvalKeyRef: 'env:CODE_DEFOG_APPROVAL_KEY'
+    allowedProjects: []             # 空 = 跟随 daemon 已注册的监控项目
+    requestTimeoutMs: 30000
+
+# Web UI 包由 Web 预设树装配（dsh.client 声明），无需在此重复。

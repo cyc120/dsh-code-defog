@@ -1,0 +1,9 @@
+{
+  "name": "dsh-code-defog",
+  "private": true,
+  "version": "0.1.0",
+  "description": "DeepSeek Harness plugin exposing the code-defog local review daemon (tools + Web UI nodes)",
+  "type": "module",
+  "license": "MIT",
+  "workspaces": ["packages/core/*", "packages/client/*"]
+}
