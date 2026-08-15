@@ -65,9 +65,12 @@ cd /path/to/deepseek-harness && pnpm run dev:web
 ## 状态
 
 - ✅ `chain.ts` 跨语言金样本测试通过（与真实 daemon 逐字节一致）
-- ⏳ M0 对齐：`ctx.credentials.resolve` / `ctx.jobs.start` / `ctx.approval.request` /
-  会话事件发布与 ConversationNodeDefinition 宿主注册的确切签名，以 DSH 发行版为准
-  （各缝隙已在源码标注 `M0 对齐` 注释，见 `docs/m0-alignment.md`）
+- ✅ M0 对齐完成：两包在本地 DSH checkout（deepseek-harness）上 typecheck 零错误；
+  `ctx.credentials.resolve` / `ctx.jobs.start` / `ctx.approval.request` /
+  会话事件发布与 ConversationNodeDefinition 宿主注册均按 checkout 源码对齐
+  （详见 `docs/m0-alignment.md`）
+- ⏳ M4 遗留：键控 `conversation.chat.node` 渲染器与 `conversation.details.tool` 详情面板
+  （组件已备好，v1 走通用节点回退，见 `docs/m0-alignment.md`）
 
 ## License
 
