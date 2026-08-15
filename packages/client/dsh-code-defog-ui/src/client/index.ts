@@ -1,16 +1,21 @@
-import { createElement } from 'react'
-import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {} from '@deepseek-ai/dsh-client-ui-slots'
 import type {
-  ClientContext, ConversationNodeDefinition,
+  ClientContext, ChatConversationViewNode, ConversationMatch,
+  ConversationNodeContext, ConversationNodeDefinition,
 } from '@deepseek-ai/dsh-client-runtime/client'
-import type { ChatNodeViewProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import { CaseCard } from './CaseCard.tsx'
-import type { CaseCardData } from './CaseCard.tsx'
-import { ReviewNode } from './ReviewNode.tsx'
-import type { ReviewChatData } from './ReviewNode.tsx'
 import { NS, zhCN, en } from './locales.ts'
+import type { ReviewChatData } from './ReviewNode.tsx'
 
 export const name = 'dsh-code-defog-ui'
+export const inject = ['slots', 'locale', 'conversationEvents']
+
+declare module '@deepseek-ai/dsh-client-ui-slots' {
+  interface LocaleNamespaceMap {
+    'code-defog-ui': keyof typeof zhCN
+  }
+}
 
 declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
   interface ChatNodeDataMap {
@@ -18,67 +23,97 @@ declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
   }
 }
 
-declare module '@deepseek-ai/dsh-client-runtime/client' {
-  interface ConversationStepDataMap {
-    'code-defog-review': ReviewChatData
+declare module '@deepseek-ai/dsh-session/types' {
+  interface SessionEventMap {
+    'code-defog/review/start': { reviewId: string; workspace: string; title: string }
+    'code-defog/review/progress': { reviewId: string; taskKey: string; taskTitle: string; status: string }
+    'code-defog/review/end': { reviewId: string; status: 'complete' | 'error' }
   }
 }
 
-/**
- * 审查会话节点：把 code-defog/review/* 事件族折叠成单一业务行。
- * match 只读当前事件；进度增量可仅凭日志重放。
- */
-const reviewNodeDefinition: ConversationNodeDefinition = {
-  key: 'code-defog-review',
-  match(event) {
-    const type = (event as { type?: string }).type ?? ''
-    return type.startsWith('code-defog/review/')
-  },
-  // 状态折叠（incremental：progress 覆盖任务图；end 收尾）
-  fold(state: ReviewChatData | undefined, event: { type: string; data?: Record<string, unknown> }) {
-    if (event.type === 'code-defog/review/start') {
-      const d = (event.data ?? {}) as { reviewId?: string; workspace?: string; title?: string }
-      return { reviewId: d.reviewId ?? '', workspace: d.workspace ?? '', status: 'running' as const, tasks: [] }
-    }
-    if (!state) return state
-    if (event.type === 'code-defog/review/progress') {
-      const d = (event.data ?? {}) as { taskKey?: string; taskTitle?: string; status?: string }
-      const tasks = [...state.tasks]
-      const index = tasks.findIndex((t) => t.task_key === d.taskKey)
-      const next = { task_key: d.taskKey ?? '', title: d.taskTitle ?? '', status: d.status ?? 'running' }
-      if (index >= 0) tasks[index] = next
-      else tasks.push(next)
-      return { ...state, tasks }
-    }
-    if (event.type === 'code-defog/review/end') {
-      const d = (event.data ?? {}) as { status?: 'complete' | 'error'; summary?: string }
-      return { ...state, status: d.status ?? 'complete', summary: d.summary }
-    }
-    return state
-  },
+/** 审查状态：start 建态，progress/end 增量折叠（可仅凭日志重放）。 */
+interface ReviewState extends ReviewChatData {
+  readonly reviewId: string
 }
 
-export function apply(ctx: ClientContext) {
-  // i18n 命名空间（跟随 DSH locale 系统）
-  ctx.slots.register({ name: 'locale.namespace', key: NS }, { zhCN, en } as never)
+function eventType(event: unknown): string {
+  return (event as { type?: string }).type ?? ''
+}
 
-  // 1) 审查会话节点
-  ctx.slots.register({ name: 'conversation.chat.node', key: 'code-defog-review', locale: NS }, (
-    props: ChatNodeViewProps<ReviewChatData>,
-  ) => createElement(ReviewNode, props))
+function eventData<T>(event: unknown): T {
+  return (event as { data?: T }).data as T
+}
 
-  // 2) 工具卡片：code_defog_case_evidence / list_cases / approve 的结果视图
-  const caseCard = (props: { data: CaseCardData }) => createElement(CaseCard, props)
-  ctx.slots.register({ name: 'tool.call.toolview', key: 'code_defog_case_evidence', locale: NS }, caseCard)
-  ctx.slots.register({ name: 'tool.call.toolview', key: 'code_defog_approve', locale: NS }, caseCard)
+/**
+ * Chat 视图的最终业务节点：kind 派发到 conversation.chat.node 的键控渲染器。
+ * v1 未注册键控渲染器时走通用节点回退；M4 补 inject 工厂与专属组件。
+ */
+function buildViewNode(
+  context: ConversationNodeContext<ReviewState>,
+): ChatConversationViewNode | null {
+  if (!context.state) return null
+  return {
+    key: 'code-defog-review',
+    kind: 'code-defog-review',
+    id: context.id,
+    target: 'chat',
+    anchorSeq: context.start?.event.seq ?? 0,
+    location: context.start?.location ?? { kind: 'unresolved' },
+    visibility: 'visible',
+    data: {
+      reviewId: context.state.reviewId,
+      workspace: context.state.workspace,
+      status: context.state.status,
+      tasks: context.state.tasks,
+      ...(context.state.summary ? { summary: context.state.summary } : {}),
+    } as ReviewChatData,
+  }
+}
 
-  // 3) 审查启动卡片：展示 workspace + scope
-  ctx.slots.register({ name: 'tool.call.toolview', key: 'code_defog_review_run', locale: NS }, (
-    props: { data: { workspace?: string; scope?: string } },
-  ) => createElement('div', { style: undefined }, [
-    `全项目审查：${props.data?.workspace ?? ''}（${props.data?.scope ?? 'fast'}）`,
-  ]))
+const reviewNodeDefinition: ConversationNodeDefinition<ReviewState> = {
+  kind: 'code-defog-review',
+  target: 'chat',
+  match(event) {
+    const type = eventType(event)
+    if (type === 'code-defog/review/start') {
+      return { id: eventData<{ reviewId: string }>(event).reviewId, role: 'start' }
+    }
+    if (type === 'code-defog/review/progress' || type === 'code-defog/review/end') {
+      return { id: eventData<{ reviewId: string }>(event).reviewId, role: 'update' }
+    }
+    return null
+  },
+  start(_context, match: ConversationMatch) {
+    const data = eventData<{ reviewId: string; workspace: string; title: string }>(match.event)
+    return {
+      reviewId: data.reviewId,
+      workspace: data.workspace,
+      status: 'running',
+      tasks: [{ task_key: 'overall', title: data.title, status: 'running' }],
+    }
+  },
+  update(context, match: ConversationMatch) {
+    const type = eventType(match.event)
+    if (type === 'code-defog/review/end') {
+      const data = eventData<{ status: 'complete' | 'error' }>(match.event)
+      return { ...context.state, status: data.status }
+    }
+    const data = eventData<{ taskKey: string; taskTitle: string; status: string }>(match.event)
+    const tasks = [...context.state.tasks]
+    const index = tasks.findIndex((task) => task.task_key === data.taskKey)
+    const next = { task_key: data.taskKey, title: data.taskTitle, status: data.status }
+    if (index >= 0) tasks[index] = next
+    else tasks.push(next)
+    return { ...context.state, tasks }
+  },
+  publication() { return 'immediate' as const },
+  buildViewNode,
+}
 
-  // 4) 定义注册（M0 对齐：Definition 的宿主注册 API 以发行版为准）
-  ctx.conversationNodes?.register?.(reviewNodeDefinition)
+export function apply(ctx: ClientContext): void {
+  ctx.conversationEvents.register(reviewNodeDefinition)
+  ctx.effect(() => ctx.locale.register(NS, { zh: zhCN, en }), 'code-defog-ui: dictionaries')
+
+  // M4：键控 chat.node 渲染器（需 inject 工厂装配 ChatNodeOwnerProps）；
+  //     工具卡片由宿主工具的 presentCall/presentResult 声明（数据意图）。
 }

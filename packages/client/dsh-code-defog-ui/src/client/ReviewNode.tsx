@@ -7,15 +7,22 @@ import styles from './ReviewNode.module.css'
  * 纯展示组件——数据经 ChatNodeDataMap 注入，不订阅、不写会话。
  */
 export interface ReviewChatData {
-  readonly reviewId: string
+  readonly reviewId?: string
   readonly workspace: string
   readonly status: 'running' | 'complete' | 'error'
   readonly tasks: { task_key: string; title: string; status: string }[]
   readonly summary?: string
 }
 
-export function ReviewNode(props: ChatNodeViewProps<ReviewChatData>) {
-  const data = props.data
+/**
+ * 会话节点渲染器通过 keyProps { node } 注入；node.data 即 ChatNodeDataMap[kind]。
+ */
+/**
+ * 会话节点渲染器：ChatNodeViewProps 包含 { node } 键控载荷与 owner 货币。
+ * 纯展示组件——数据经 props 注入，不订阅、不写会话。
+ */
+export function ReviewNode(props: ChatNodeViewProps<'code-defog-review'>) {
+  const data = props.node.data
   const badgeClass = data.status === 'complete' ? styles.badgeOk
     : data.status === 'error' ? styles.badgeError : styles.badgeRunning
   return createElement(

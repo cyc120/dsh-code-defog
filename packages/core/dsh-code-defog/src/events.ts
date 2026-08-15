@@ -36,6 +36,12 @@ export interface CaseUpdatedData {
   readonly updatedAt: string
 }
 
+declare module '@deepseek-ai/dsh-jobs' {
+  interface JobKindMap {
+    'code-defog-review': 'code-defog-review'
+  }
+}
+
 declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
     /** 一次全项目审查启动（唯一 start）。@mode emit */
