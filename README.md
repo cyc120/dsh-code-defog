@@ -49,28 +49,29 @@
 ## 开发工作流（对本地 DSH checkout）
 
 ```sh
-# 1. 安装依赖并把本仓库 link 进 DSH checkout
-cd /path/to/deepseek-harness && pnpm install
-cd /path/to/dsh-code-defog && pnpm install
-pnpm link --dir /path/to/deepseek-harness packages/core/dsh-code-defog
+# 1. 使用已经安装依赖且已构建的 DSH checkout。只在本项目内建立类型依赖链接。
+DH=/path/to/deepseek-harness
+./scripts/link-checkout.sh "$DH" --types-only
+"$DH/node_modules/.bin/tsc" -p packages/core/dsh-code-defog/tsconfig.json
+"$DH/node_modules/.bin/tsc" -p packages/client/dsh-code-defog-ui/tsconfig.json
 
-# 2. 编译与测试（纯模块可脱离 DSH 直接验证）
-pnpm --filter dsh-code-defog build
-node --experimental-strip-types --test packages/core/dsh-code-defog/tests/chain.test.ts
+# 2. 纯模块回归测试无需安装 DSH，使用 Node.js 22.6+。
+node --experimental-strip-types --test packages/*/*/tests/*.test.*
 
-# 3. DSH Web 端联调（UI 包 HMR：dev:web 重建客户端插件包）
-cd /path/to/deepseek-harness && pnpm run dev:web
+# 3. 需要联调时，额外在 DSH 的 packages/support 下建立插件链接。
+./scripts/link-checkout.sh "$DH"
+cd "$DH" && pnpm run dev:web
 ```
 
 ## 状态
 
 - ✅ `chain.ts` 跨语言金样本测试通过（与真实 daemon 逐字节一致）
-- ✅ M0 对齐完成：两包在本地 DSH checkout（deepseek-harness）上 typecheck 零错误；
-  `ctx.credentials.resolve` / `ctx.jobs.start` / `ctx.approval.request` /
-  会话事件发布与 ConversationNodeDefinition 宿主注册均按 checkout 源码对齐
-  （详见 `docs/m0-alignment.md`）
-- ⏳ M4 遗留：键控 `conversation.chat.node` 渲染器与 `conversation.details.tool` 详情面板
-  （组件已备好，v1 走通用节点回退，见 `docs/m0-alignment.md`）
+- 核心和 UI 包按 DeepSeek Harness `fb2c4b9e69` 的 API 进行类型检查。旧版
+  `dsh-client-runtime` 由 `ui-conversation`、`ui-chat` 和 `ui-renderer` 接替。
+- 审查节点通过 `ctx.uiConversation.events` 注册，`conversation.chat.node` 按
+  `code-defog-review` 渲染。工具详情仍由宿主显示。
+- 证据链校验要求 Case 与请求匹配、序号从 1 连续递增。存在末端锚点且记录为空时校验失败。
+  旧版无锚点记录仍校验逐行哈希，但无法据此判断是否丢失了末尾的记录。
 
 ## License
 

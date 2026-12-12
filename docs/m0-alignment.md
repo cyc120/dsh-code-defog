@@ -1,4 +1,6 @@
-# M0 对齐清单（最终状态）
+# M0 对齐清单（历史记录）
+
+> 本文记录旧版 DSH 的接口形态。新版类型依赖、注册方式和验证命令见 [README](../README.md#状态)。
 
 > 2026-08-15：两个包均已在本地 DSH checkout（deepseek-harness）上
 > **typecheck 零错误**。缝隙对齐依据全部来自 checkout 源码，而非文档转述。

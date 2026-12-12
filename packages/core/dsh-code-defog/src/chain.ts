@@ -15,7 +15,7 @@ export interface ToolRunRow {
   case_id: string
   chain_sequence: number
   agent_id: string
-  approval_id: string
+  approval_id: string | null
   tool_name: string
   command_template: string
   actual_argv: string
@@ -26,7 +26,7 @@ export interface ToolRunRow {
   exit_code: number | null
   started_at: string
   finished_at: string
-  result_ref: string
+  result_ref: string | null
 }
 
 const CANONICAL_KEYS: readonly (keyof ToolRunRow)[] = [
@@ -35,6 +35,7 @@ const CANONICAL_KEYS: readonly (keyof ToolRunRow)[] = [
   'input_sha256', 'output_sha256', 'exit_code', 'started_at', 'finished_at',
   'result_ref',
 ]
+const SORTED_KEYS = [...CANONICAL_KEYS].sort()
 
 export function sha256(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex')
@@ -42,13 +43,11 @@ export function sha256(text: string): string {
 
 /**
  * 构造与 Python 完全一致的 canonical JSON 字符串。
- * 键序 = CANONICAL_KEYS（按 Python sort_keys 的码点序），分隔符 \", \" / \": \"。
+ * 键序 = SORTED_KEYS（按 Python sort_keys 的码点序），分隔符 \", \" / \": \"。
  */
 export function canonicalJson(row: ToolRunRow): string {
   const pairs: string[] = []
-  // Python sort_keys=True 按码点排序键——必须同序。
-  const sortedKeys = [...CANONICAL_KEYS].sort() as (keyof ToolRunRow)[]
-  for (const key of sortedKeys) {
+  for (const key of SORTED_KEYS) {
     const value = row[key]
     if (key === 'exit_code') {
       const normalized = value === null || value === undefined ? -1 : value
@@ -70,36 +69,68 @@ export interface ChainVerdict {
   terminalHash?: string
 }
 
-/**
- * 从 evidence（GET /api/cases/{id}/evidence）重算整条链。
- * 首条记录锚定 case_id；后续锚定前一条 chain_hash；末端可对比 cases.chain_anchor。
- */
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isRun(value: unknown): value is ToolRunRow & { chain_hash: string } {
+  if (!isObject(value) || typeof value.chain_hash !== 'string') return false
+  return CANONICAL_KEYS.every(key => {
+    const field = value[key]
+    if (key === 'chain_sequence') return Number.isSafeInteger(field)
+    if (key === 'exit_code') return field === null || Number.isSafeInteger(field)
+    if (key === 'approval_id' || key === 'result_ref') return field === null || typeof field === 'string'
+    return typeof field === 'string'
+  })
+}
+
+/** 检查 daemon 的 evidence 信封，区分缺失记录与合法的空列表。 */
+export function verifyCaseEvidence(caseId: string, evidence: unknown): ChainVerdict {
+  if (!caseId || !isObject(evidence) || !isObject(evidence.case) ||
+      evidence.case.case_id !== caseId || !Array.isArray(evidence.tool_runs)) {
+    return { ok: false, checked: 0, detail: 'missing or mismatched case evidence' }
+  }
+  const anchor = evidence.case.chain_anchor
+  if (anchor != null && (typeof anchor !== 'string' || !/^[0-9a-f]{64}$/.test(anchor))) {
+    return { ok: false, checked: 0, detail: 'invalid case anchor' }
+  }
+  return verifyToolChain(caseId, evidence.tool_runs, anchor ?? undefined)
+}
+
+/** 旧版记录允许无锚点。有锚点时即使所有记录被删除也必须校验。 */
 export function verifyToolChain(
   caseId: string,
-  runs: readonly ToolRunRow[],
+  runs: readonly unknown[],
   chainAnchor?: string,
 ): ChainVerdict {
-  if (!runs.length) return { ok: true, checked: 0, detail: 'no tool runs' }
+  if (!runs.length) {
+    return chainAnchor
+      ? { ok: false, checked: 0, detail: 'case has a chain anchor but no tool runs' }
+      : { ok: true, checked: 0, detail: 'no tool runs' }
+  }
   let prev = caseId
-  let terminal = ''
-  for (const row of runs) {
-    const expected = sha256(`${prev}|${canonicalJson(row)}`)
-    if (expected !== (row as { chain_hash?: string }).chain_hash) {
+  for (const [index, row] of runs.entries()) {
+    const sequence = index + 1
+    if (!isRun(row) || row.case_id !== caseId || row.chain_sequence !== sequence) {
       return {
-        ok: false,
-        checked: row.chain_sequence,
-        firstBadSequence: row.chain_sequence,
-        detail: `chain hash mismatch at sequence ${row.chain_sequence}`,
+        ok: false, checked: sequence, firstBadSequence: sequence,
+        detail: `invalid tool run at sequence ${sequence}`,
       }
     }
-    prev = (row as { chain_hash?: string }).chain_hash ?? ''
-    terminal = prev
+    const expected = sha256(`${prev}|${canonicalJson(row)}`)
+    if (expected !== row.chain_hash) {
+      return {
+        ok: false, checked: sequence, firstBadSequence: sequence,
+        detail: `chain hash mismatch at sequence ${sequence}`,
+      }
+    }
+    prev = expected
   }
-  const anchorOk = !chainAnchor || chainAnchor === terminal
+  const anchorOk = !chainAnchor || chainAnchor === prev
   return {
     ok: anchorOk,
     checked: runs.length,
-    terminalHash: terminal,
+    terminalHash: prev,
     detail: anchorOk ? 'chain verified' : 'terminal chain hash does not match the case anchor',
   }
 }

@@ -5,8 +5,8 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { DaemonClient } from './client.ts'
 import type { Config } from './config.ts'
 import { resolveApprovalKey } from './credentials.ts'
-import { verifyToolChain } from './chain.ts'
-import type { JsonValue } from '@deepseek-ai/dsh-session'
+import { verifyCaseEvidence } from './chain.ts'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { ReviewId } from './events.ts'
 
 const CASE_STATES = [
@@ -200,10 +200,7 @@ export function registerTools(ctx: Context, client: DaemonClient, config: Config
     async execute(args) {
       const result = await client.getCaseEvidence(args.case_id)
       if (!result.ok) throw new Error(result.message)
-      const evidence = result.value.evidence as Record<string, unknown>
-      const runs = (evidence.tool_runs ?? []) as Record<string, unknown>[]
-      const anchor = (evidence.case as Record<string, unknown>)?.chain_anchor as string | undefined
-      const verdict = verifyToolChain(args.case_id, runs as never, anchor)
+      const verdict = verifyCaseEvidence(args.case_id, result.value?.evidence)
       return {
         valid: verdict.ok, checked: verdict.checked,
         first_bad_sequence: verdict.firstBadSequence,

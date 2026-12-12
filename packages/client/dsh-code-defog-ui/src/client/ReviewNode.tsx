@@ -1,5 +1,5 @@
 import { createElement } from 'react'
-import type { ChatNodeViewProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { ChatNodeViewProps } from '@deepseek-ai/dsh-client-ui-chat/client'
 import styles from './ReviewNode.module.css'
 
 /**
@@ -14,14 +14,7 @@ export interface ReviewChatData {
   readonly summary?: string
 }
 
-/**
- * 会话节点渲染器通过 keyProps { node } 注入；node.data 即 ChatNodeDataMap[kind]。
- */
-/**
- * 会话节点渲染器：ChatNodeViewProps 包含 { node } 键控载荷与 owner 货币。
- * 纯展示组件——数据经 props 注入，不订阅、不写会话。
- */
-export function ReviewNode(props: ChatNodeViewProps<'code-defog-review'>) {
+export function ReviewNode(props: Pick<ChatNodeViewProps<'code-defog-review'>, 'node'>) {
   const data = props.node.data
   const badgeClass = data.status === 'complete' ? styles.badgeOk
     : data.status === 'error' ? styles.badgeError : styles.badgeRunning
